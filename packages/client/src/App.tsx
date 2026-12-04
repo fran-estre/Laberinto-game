@@ -4,14 +4,17 @@ import {
   addPlayer,
   BOARD_SIZE,
   canMove,
+  DEFAULT_TOKEN_PIECE,
   findRoute,
   generateBoard,
   reachable,
+  TOKEN_PIECES,
   type BoardState,
   type Direction,
   type Insertion,
   type Position,
   type Tile,
+  type TokenPiece,
 } from "@laberinto/engine";
 import {
   isOutsidePosition,
@@ -38,6 +41,7 @@ import {
   type InsertionAnimation,
 } from "./insertionAnimation.js";
 import { doorStateAt, victoryMessage, type Victory } from "./gameStatus.js";
+import { PIECE_LOOKS } from "./tokenPieces.js";
 
 const SIZE = 540;
 const CELL = SIZE / 9;
@@ -68,6 +72,8 @@ type ServerGameState = {
   players: Array<{
     id: string;
     name: string;
+    piece: TokenPiece;
+    color: number;
     position: Position;
     objectivesCollected: number;
     objectivesTotal: number;
@@ -195,7 +201,13 @@ export function App() {
     code: string;
     hostId: string;
     started: boolean;
-    players: Array<{ id: string; name: string; connected: boolean }>;
+    players: Array<{
+      id: string;
+      name: string;
+      piece: TokenPiece;
+      color: number;
+      connected: boolean;
+    }>;
   } | null>(null);
   const [myPlayerId, setMyPlayerId] = useState("");
   const [error, setError] = useState("");
@@ -626,6 +638,13 @@ export function App() {
       </button>
     );
   };
+  const tokenLook = (id: string) => {
+    const owner = serverGame?.players.find((candidate) => candidate.id === id);
+    return {
+      color: owner?.color ?? 0,
+      ...PIECE_LOOKS[owner?.piece ?? DEFAULT_TOKEN_PIECE],
+    };
+  };
   const doorAt = (row: number, col: number) => {
     if (
       !START_POSITIONS.some(
@@ -681,10 +700,37 @@ export function App() {
           <div className="players">
             {room?.players.map((remote) => (
               <div className="player-row" key={remote.id}>
-                <span className="dot player-dot" />
+                <span
+                  className={`token lobby-token player-token-${remote.color}`}
+                  role="img"
+                  aria-label={PIECE_LOOKS[remote.piece].label}
+                >
+                  {PIECE_LOOKS[remote.piece].symbol}
+                </span>
                 {remote.name}
                 {remote.id === room.hostId && " · anfitrión"}
               </div>
+            ))}
+          </div>
+          <p id="piece-picker-label">Elige tu ficha</p>
+          <div
+            className="piece-picker"
+            role="group"
+            aria-labelledby="piece-picker-label"
+          >
+            {TOKEN_PIECES.map((piece) => (
+              <button
+                key={piece}
+                aria-label={PIECE_LOOKS[piece].label}
+                title={PIECE_LOOKS[piece].label}
+                aria-pressed={
+                  room?.players.find((remote) => remote.id === myPlayerId)
+                    ?.piece === piece
+                }
+                onClick={() => socket.emit("player:piece", { piece })}
+              >
+                {PIECE_LOOKS[piece].symbol}
+              </button>
             ))}
           </div>
           {room?.hostId === myPlayerId ? (
@@ -806,13 +852,13 @@ export function App() {
                   {insertionAnimation.players.map((remote) => (
                     <div
                       key={remote.id}
-                      className={`token player-token-${board.players.findIndex((player) => player.id === remote.id)}`}
+                      className={`token player-token-${tokenLook(remote.id).color}`}
                       style={{
                         left: `${(remote.position.col + 0.5) * 100 / BOARD_SIZE}%`,
                         top: `${(remote.position.row + 0.5) * 100 / BOARD_SIZE}%`,
                       }}
                     >
-                      {"\u265e"}
+                      {tokenLook(remote.id).symbol}
                     </div>
                   ))}
                 </div>
@@ -820,19 +866,20 @@ export function App() {
               {board.players.map((remote, index) => {
                 if (insertionAnimation?.players.some((player) => player.id === remote.id)) return null;
                 const position = visualPositions[remote.id] ?? null;
+                const look = tokenLook(remote.id);
                 return (
                   position && (
                     <div
-                      className={`token player-token-${index} ${instantTokens[remote.id] ? "token-instant" : ""}`}
+                      className={`token player-token-${look.color} ${instantTokens[remote.id] ? "token-instant" : ""}`}
                       role="img"
-                      aria-label={`Ficha de ${remote.id === playerId ? "tu jugador" : `jugador ${index + 1}`}`}
+                      aria-label={`Ficha de ${remote.id === playerId ? "tu jugador" : `jugador ${index + 1}`}: ${look.label}`}
                       key={remote.id}
                       style={{
                         left: `${(position.col + 0.5) * 100 / BOARD_SIZE}%`,
                         top: `${(position.row + 0.5) * 100 / BOARD_SIZE}%`,
                       }}
                     >
-                      ♞
+                      {look.symbol}
                     </div>
                   )
                 );
@@ -896,10 +943,10 @@ export function App() {
             <section className="panel">
               <h2>Jugadores</h2>
               <ul className="progress-list">
-                {serverGame.players.map((remote, index) => (
+                {serverGame.players.map((remote) => (
                   <li key={remote.id}>
                     <span
-                      className={`dot player-dot player-token-${index}`}
+                      className={`dot player-dot player-token-${remote.color}`}
                       aria-hidden="true"
                     />
                     <span className="progress-name">

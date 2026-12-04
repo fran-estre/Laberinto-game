@@ -1,8 +1,9 @@
-import type { Insertion, Position } from "@laberinto/engine";
+import type { Insertion, Position, TokenPiece } from "@laberinto/engine";
 
 export type ClientToServerEvents = {
   "room:create": (payload: { name: string }) => void;
   "room:join": (payload: { code: string; name: string; sessionToken?: string }) => void;
+  "player:piece": (payload: { piece: TokenPiece }) => void;
   "room:start": () => void;
   "game:rotate": (payload: { quarterTurns?: number }) => void;
   "game:insert": (payload: { insertion: Insertion }) => void;
@@ -19,7 +20,7 @@ export type ServerToClientEvents = {
   error: (payload: { message: string }) => void;
 };
 
-export interface PublicPlayerState { id: string; name: string; position: Position; connected: boolean; objectivesCollected: number; objectivesTotal: number }
+export interface PublicPlayerState { id: string; name: string; piece: TokenPiece; color: number; position: Position; connected: boolean; objectivesCollected: number; objectivesTotal: number }
 export interface PublicRoomState { code: string; hostId: string; started: boolean; players: PublicPlayerState[] }
 export interface PublicGameState { code: string; phase: "INSERTION" | "MOVEMENT" | "FINISHED"; activePlayerId: string; lastInsertion?: Insertion; players: PublicPlayerState[]; board: unknown; spare: unknown }
 export interface PrivateGameState { currentObjective?: string; objectiveIndex: number; objectiveTotal: number }

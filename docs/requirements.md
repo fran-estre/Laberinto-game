@@ -74,7 +74,8 @@ Cada jugador debe visualizarse como una ficha identificable sobre el tablero. Al
 
 **Criterios de aceptación:**
 
-- Cada jugador tiene un color, icono o identificador visual distinto.
+- Cada jugador tiene un color distinto, asignado al azar por el servidor.
+- Antes de iniciar la partida, cada jugador puede elegir una pieza de ajedrez como ficha; por defecto es el caballo.
 - La ficha permanece alineada con la cuadrícula.
 - El desplazamiento no ocurre mediante un salto visual instantáneo cuando la animación está habilitada.
 - La animación no modifica las reglas ni la posición lógica del jugador.
