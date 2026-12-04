@@ -1,4 +1,4 @@
-import { addPlayer, assignObjectives, canEscape, collectCurrentObjective, generateBoard, insert, movePlayer, rotateSpare, type BoardState, type Insertion, type PlayerToken, type Position } from "@laberinto/engine";
+import { addPlayer, assignObjectives, canEscape, collectCurrentObjective, generateBoard, insert, movePlayer, rotateSpare, shuffle, type BoardState, type Insertion, type PlayerToken, type Position } from "@laberinto/engine";
 import type { PrivateGameState, PublicGameState, PublicPlayerState, PublicRoomState } from "./protocol.js";
 
 type Phase = "INSERTION" | "MOVEMENT" | "FINISHED";
@@ -12,6 +12,8 @@ const isReverse = (a: Insertion, b: Insertion) => a.axis === b.axis && a.index =
 
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
+
+  constructor(private readonly random: () => number = Math.random) {}
 
   createRoom(name: string) {
     const player = this.newPlayer(name, 0);
@@ -35,9 +37,12 @@ export class RoomManager {
     if (room.hostId !== requesterId) throw new Error("Only the host can start the game");
     if (room.players.length < 2) throw new Error("At least two players are required");
     const objectIds = Array.from({ length: room.players.length * 6 }, (_, index) => `object-${index + 1}`);
-    let board = generateBoard({ objectIds, excludedObjectPositions: STARTS });
+    let board = generateBoard({ seed: Math.floor(this.random() * 0x100000000), objectIds, excludedObjectPositions: STARTS });
     for (const player of room.players) board = addPlayer(board, player);
-    board = assignObjectives(board, room.players.map((player) => player.id), objectIds);
+    // Los identificadores son visibles en el tablero: barajarlos impide deducir los objetivos rivales.
+    const assignmentOrder = [...objectIds];
+    shuffle(assignmentOrder, this.random);
+    board = assignObjectives(board, room.players.map((player) => player.id), assignmentOrder);
     room.players = room.players.map((player) => ({ ...player, ...board.players.find((candidate) => candidate.id === player.id)! }));
     room.board = board; room.phase = "INSERTION"; room.activePlayerIndex = 0; room.lastInsertion = undefined;
     return this.gameState(room);

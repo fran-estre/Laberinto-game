@@ -123,13 +123,13 @@ Las esquinas donde comienzan las fichas deben mostrar un símbolo de puerta para
 
 Gana el jugador que recoja todos los objetivos asignados y regrese a la puerta de la esquina donde inició.
 
-La puerta debe indicar visualmente si el jugador puede escapar: permanecerá cerrada mientras falten objetivos y se mostrará abierta cuando el jugador haya recogido todos sus objetivos y esté en su posición inicial.
+La puerta debe indicar visualmente si el jugador puede escapar: permanecerá cerrada mientras falten objetivos y se mostrará abierta cuando el jugador haya recogido todos sus objetivos, aunque todavía no haya regresado a ella.
 
 **Criterios de aceptación:**
 
 - El jugador no puede ganar antes de recoger todos sus objetivos.
 - El jugador sólo puede ganar al regresar a su puerta de inicio.
-- La puerta se muestra abierta únicamente cuando se cumplen ambas condiciones.
+- La puerta se muestra abierta únicamente cuando el jugador ha recogido todos sus objetivos.
 - Al ganar, el servidor marca la partida o el jugador como ganador y notifica al cliente.
 - La condición de victoria se valida en el servidor.
 
