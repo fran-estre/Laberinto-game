@@ -75,6 +75,11 @@ aside { width: 260px; display: grid; gap: 18px; } .panel { background: #2a211a; 
 .end-turn-right { width: 100%; }
 .end-turn-right:disabled { display: block; }
 aside .panel { padding: 16px; }
+.progress-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.progress-list li { display: flex; align-items: center; gap: 9px; }
+.progress-list .dot { flex: none; }
+.progress-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress-list strong { color: #edc76c; white-space: nowrap; }
 aside .spare, aside .spare .cell { width: 104px; height: 104px; }
 .door { fill: #40251b; stroke: #e1bc5b; stroke-width: 3; opacity: .95; pointer-events: none; }
 .door path, .door circle { fill: none; stroke: #ffe7a1; stroke-width: 3; }

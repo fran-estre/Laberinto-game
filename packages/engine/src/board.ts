@@ -92,7 +92,7 @@ function distributeObjectPositions(count: number, excludedObjects: Set<string>, 
   return selected;
 }
 
-function shuffle<T>(items: T[], next: () => number): void {
+export function shuffle<T>(items: T[], next: () => number): void {
   for (let index = items.length - 1; index > 0; index--) {
     const swapIndex = Math.floor(next() * (index + 1));
     [items[index], items[swapIndex]] = [items[swapIndex]!, items[index]!];

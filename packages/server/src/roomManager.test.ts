@@ -27,6 +27,15 @@ describe("RoomManager", () => {
     expect(privateState.objectiveTotal).toBe(6);
   });
 
+  it("no asigna los objetivos en el orden predecible de sus identificadores", () => {
+    const manager = new RoomManager(() => 0);
+    const created = manager.createRoom("Ana");
+    const second = manager.joinRoom(created.room.code, "Luis");
+    manager.start(created.room.code, created.playerId);
+    expect(manager.getPrivateState(created.room.code, created.playerId).currentObjective).not.toBe("object-1");
+    expect(manager.getPrivateState(created.room.code, second.playerId).currentObjective).not.toBe("object-2");
+  });
+
   it("rechaza iniciar con menos de dos jugadores y acciones fuera de turno", () => {
     const manager = new RoomManager();
     const created = manager.createRoom("Ana");
@@ -37,7 +46,7 @@ describe("RoomManager", () => {
   });
 
   it("termina automáticamente el turno al recoger un objetivo", () => {
-    const manager = new RoomManager();
+    const manager = new RoomManager(() => 0.5);
     const created = manager.createRoom("Ana");
     const second = manager.joinRoom(created.room.code, "Luis");
     manager.start(created.room.code, created.playerId);

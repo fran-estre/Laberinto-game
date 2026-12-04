@@ -4,7 +4,6 @@ import {
   addPlayer,
   BOARD_SIZE,
   canMove,
-  canEscape,
   findRoute,
   generateBoard,
   reachable,
@@ -38,6 +37,7 @@ import {
   isInInsertionLine,
   type InsertionAnimation,
 } from "./insertionAnimation.js";
+import { doorStateAt, victoryMessage, type Victory } from "./gameStatus.js";
 
 const SIZE = 540;
 const CELL = SIZE / 9;
@@ -67,6 +67,7 @@ type ServerGameState = {
   lastInsertion?: Insertion;
   players: Array<{
     id: string;
+    name: string;
     position: Position;
     objectivesCollected: number;
     objectivesTotal: number;
@@ -224,7 +225,7 @@ export function App() {
   const [instantTokens, setInstantTokens] = useState<Record<string, boolean>>(
     {},
   );
-  const [winner, setWinner] = useState(false);
+  const [victory, setVictory] = useState<Victory>();
 
   useEffect(() => {
     const onCreated = (data: { code: string; playerId: string }) => {
@@ -248,7 +249,7 @@ export function App() {
         total: data.objectiveTotal,
       });
     };
-    const onVictory = () => setWinner(true);
+    const onVictory = (data: Victory) => setVictory(data);
     const onError = (data: { message: string }) => setError(data.message);
     socket.on("room:created", onCreated);
     socket.on("room:state", onRoom);
@@ -632,14 +633,7 @@ export function App() {
       )
     )
       return undefined;
-    const owner = board.players.find(
-      (candidate) =>
-        candidate.startPosition.row === row &&
-        candidate.startPosition.col === col,
-    );
-    return owner && canEscape(board, owner.id)
-      ? ("open" as const)
-      : ("closed" as const);
+    return doorStateAt(board.players, { row, col });
   };
 
   if (screen === "home")
@@ -888,13 +882,40 @@ export function App() {
           </section>
           <button
             className="gold-button end-turn-right"
-            disabled={Boolean(insertionAnimation) || !myTurn || serverGame?.phase !== "MOVEMENT" || winner}
+            disabled={Boolean(insertionAnimation) || !myTurn || serverGame?.phase !== "MOVEMENT" || Boolean(victory)}
             onClick={() => socket.emit("turn:end")}
           >
             Finalizar turno
           </button>
-          {winner && (
-            <p className="message">¡Victoria! Has escapado del laberinto.</p>
+          {victory && (
+            <p className="message" role="status">
+              {victoryMessage(victory, playerId)}
+            </p>
+          )}
+          {serverGame && (
+            <section className="panel">
+              <h2>Jugadores</h2>
+              <ul className="progress-list">
+                {serverGame.players.map((remote, index) => (
+                  <li key={remote.id}>
+                    <span
+                      className={`dot player-dot player-token-${index}`}
+                      aria-hidden="true"
+                    />
+                    <span className="progress-name">
+                      {remote.name}
+                      {remote.id === playerId && " (tú)"}
+                    </span>
+                    <strong
+                      role="img"
+                      aria-label={`${remote.objectivesCollected} de ${remote.objectivesTotal} objetivos recogidos`}
+                    >
+                      {remote.objectivesCollected} / {remote.objectivesTotal}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </aside>
       </section>
