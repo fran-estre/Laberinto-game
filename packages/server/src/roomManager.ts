@@ -1,8 +1,8 @@
-import { addPlayer, assignObjectives, canEscape, collectCurrentObjective, generateBoard, insert, movePlayer, rotateSpare, shuffle, type BoardState, type Insertion, type PlayerToken, type Position } from "@laberinto/engine";
+import { addPlayer, assignObjectives, canEscape, collectCurrentObjective, DEFAULT_TOKEN_PIECE, generateBoard, insert, isTokenPiece, movePlayer, rotateSpare, shuffle, type BoardState, type Insertion, type PlayerToken, type Position, type TokenPiece } from "@laberinto/engine";
 import type { PrivateGameState, PublicGameState, PublicPlayerState, PublicRoomState } from "./protocol.js";
 
 type Phase = "INSERTION" | "MOVEMENT" | "FINISHED";
-interface ServerPlayer extends PlayerToken { name: string; sessionToken: string; connected: boolean }
+interface ServerPlayer extends PlayerToken { name: string; piece: TokenPiece; color: number; sessionToken: string; connected: boolean }
 interface Room { code: string; hostId: string; players: ServerPlayer[]; board?: BoardState; phase: Phase; activePlayerIndex: number; lastInsertion?: Insertion }
 
 const STARTS: Position[] = [{ row: 0, col: 0 }, { row: 0, col: 8 }, { row: 8, col: 0 }, { row: 8, col: 8 }];
@@ -16,7 +16,7 @@ export class RoomManager {
   constructor(private readonly random: () => number = Math.random) {}
 
   createRoom(name: string) {
-    const player = this.newPlayer(name, 0);
+    const player = this.newPlayer(name, []);
     let code = makeCode(); while (this.rooms.has(code)) code = makeCode();
     const room: Room = { code, hostId: player.id, players: [player], phase: "INSERTION", activePlayerIndex: 0 };
     this.rooms.set(code, room);
@@ -28,8 +28,17 @@ export class RoomManager {
     const reconnect = sessionToken ? room.players.find((player) => player.sessionToken === sessionToken) : undefined;
     if (reconnect) { reconnect.connected = true; return { room: this.publicRoom(room), playerId: reconnect.id, sessionToken: reconnect.sessionToken }; }
     if (room.board || room.players.length >= 4) throw new Error("Room is not available");
-    const player = this.newPlayer(name, room.players.length); room.players.push(player);
+    const player = this.newPlayer(name, room.players); room.players.push(player);
     return { room: this.publicRoom(room), playerId: player.id, sessionToken: player.sessionToken };
+  }
+
+  choosePiece(code: string, playerId: string, piece: unknown) {
+    const room = this.getRoom(code);
+    if (room.board) throw new Error("The piece cannot be changed after the game starts");
+    if (!isTokenPiece(piece)) throw new Error("Unknown piece");
+    const player = room.players.find((candidate) => candidate.id === playerId);
+    if (!player) throw new Error("Player not found");
+    player.piece = piece;
   }
 
   start(code: string, requesterId: string) {
@@ -89,8 +98,15 @@ export class RoomManager {
   private syncBoardPositions(room: Room) { for (const player of room.players) { const boardPlayer = room.board?.players.find((candidate) => candidate.id === player.id); if (boardPlayer) boardPlayer.position = { ...player.position }; } }
   private activeRoom(code: string, playerId: string, phase: Phase) { const room = this.getRoom(code); if (!room.board || room.phase !== phase) throw new Error(`Action is not valid during ${room.phase}`); if (room.players[room.activePlayerIndex]!.id !== playerId) throw new Error("It is not your turn"); return room; }
   private getRoom(code: string) { const room = this.rooms.get(code.toUpperCase()); if (!room) throw new Error("Room not found"); return room; }
-  private newPlayer(name: string, index: number): ServerPlayer { const startPosition = STARTS[index]!; return { id: crypto.randomUUID(), name: name.trim() || `Player ${index + 1}`, position: { ...startPosition }, startPosition, objectives: [], objectiveIndex: 0, sessionToken: makeToken(), connected: true }; }
-  private publicPlayer(player: ServerPlayer): PublicPlayerState { return { id: player.id, name: player.name, position: player.position, connected: player.connected, objectivesCollected: player.objectiveIndex, objectivesTotal: player.objectives.length }; }
+  private newPlayer(name: string, others: ServerPlayer[]): ServerPlayer {
+    const index = others.length;
+    const startPosition = STARTS[index]!;
+    // Hay un color por cada posición inicial; se elige al azar entre los que nadie usa en la sala.
+    const freeColors = STARTS.map((_, color) => color).filter((color) => !others.some((player) => player.color === color));
+    const color = freeColors[Math.floor(this.random() * freeColors.length)]!;
+    return { id: crypto.randomUUID(), name: name.trim() || `Player ${index + 1}`, piece: DEFAULT_TOKEN_PIECE, color, position: { ...startPosition }, startPosition, objectives: [], objectiveIndex: 0, sessionToken: makeToken(), connected: true };
+  }
+  private publicPlayer(player: ServerPlayer): PublicPlayerState { return { id: player.id, name: player.name, piece: player.piece, color: player.color, position: player.position, connected: player.connected, objectivesCollected: player.objectiveIndex, objectivesTotal: player.objectives.length }; }
   private publicRoom(room: Room): PublicRoomState { return { code: room.code, hostId: room.hostId, started: Boolean(room.board), players: room.players.map((player) => this.publicPlayer(player)) }; }
   private gameState(room: Room): PublicGameState { return { code: room.code, phase: room.phase, activePlayerId: room.players[room.activePlayerIndex]!.id, lastInsertion: room.lastInsertion, players: room.players.map((player) => this.publicPlayer(player)), board: room.board!.tiles, spare: room.board!.spare }; }
 }

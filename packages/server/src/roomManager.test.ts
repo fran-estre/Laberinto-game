@@ -36,6 +36,30 @@ describe("RoomManager", () => {
     expect(manager.getPrivateState(created.room.code, second.playerId).currentObjective).not.toBe("object-2");
   });
 
+  it("permite elegir una pieza válida sólo antes de iniciar", () => {
+    const manager = new RoomManager();
+    const created = manager.createRoom("Ana");
+    manager.joinRoom(created.room.code, "Luis");
+    expect(created.room.players[0]!.piece).toBe("knight");
+    expect(() => manager.choosePiece(created.room.code, created.playerId, "dragon")).toThrow("Unknown piece");
+    manager.choosePiece(created.room.code, created.playerId, "queen");
+    expect(manager.getRoomState(created.room.code).players.map((player) => player.piece)).toEqual(["queen", "knight"]);
+    const state = manager.start(created.room.code, created.playerId);
+    expect(state.players.map((player) => player.piece)).toEqual(["queen", "knight"]);
+    expect(() => manager.choosePiece(created.room.code, created.playerId, "rook")).toThrow("after the game starts");
+  });
+
+  it("asigna colores al azar sin repetirlos en la sala", () => {
+    const colors = (random: () => number) => {
+      const manager = new RoomManager(random);
+      const { room } = manager.createRoom("Ana");
+      for (const name of ["Luis", "Eva", "Leo"]) manager.joinRoom(room.code, name);
+      return manager.getRoomState(room.code).players.map((player) => player.color);
+    };
+    expect(colors(() => 0)).toEqual([0, 1, 2, 3]);
+    expect(colors(() => 0.99)).toEqual([3, 2, 1, 0]);
+  });
+
   it("rechaza iniciar con menos de dos jugadores y acciones fuera de turno", () => {
     const manager = new RoomManager();
     const created = manager.createRoom("Ana");
