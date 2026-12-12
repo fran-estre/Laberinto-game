@@ -1,9 +1,33 @@
 import type { BoardState, PlayerToken } from "./types.js";
 
-export const OBJECTIVES_PER_PLAYER = 6;
+/** Objetivos por jugador según cuántos jugadores tiene la partida (RF-09). */
+export type ObjectiveRules = Readonly<Record<number, number>>;
 
-export function assignObjectives(board: BoardState, playerIds: string[], objectIds: string[], count = OBJECTIVES_PER_PLAYER): BoardState {
+/** Menos objetivos con más jugadores para que la duración de la partida se mantenga parecida. */
+export const OBJECTIVES_BY_PLAYER_COUNT: ObjectiveRules = { 2: 7, 3: 6, 4: 5 };
+
+export function objectivesPerPlayer(playerCount: number, rules: ObjectiveRules = OBJECTIVES_BY_PLAYER_COUNT): number {
+  const count = rules[playerCount];
+  if (count === undefined) throw new Error(`Unsupported player count: ${playerCount}`);
+  if (!Number.isInteger(count) || count < 1) throw new Error(`Invalid objective count for ${playerCount} players: ${count}`);
+  return count;
+}
+
+export function totalObjectives(playerCount: number, rules: ObjectiveRules = OBJECTIVES_BY_PLAYER_COUNT): number {
+  return playerCount * objectivesPerPlayer(playerCount, rules);
+}
+
+export interface ObjectiveProgress { collected: number; total: number }
+
+export function objectiveProgress(player: PlayerToken): ObjectiveProgress {
+  return { collected: Math.min(player.objectiveIndex, player.objectives.length), total: player.objectives.length };
+}
+
+export function assignObjectives(board: BoardState, playerIds: string[], objectIds: string[], count?: number): BoardState {
   if (playerIds.length === 0) return structuredClone(board);
+  count ??= objectivesPerPlayer(playerIds.length);
+  if (!Number.isInteger(count) || count < 1) throw new Error("Objective count must be a positive integer");
+  if (new Set(playerIds).size !== playerIds.length) throw new Error("Player IDs must be unique");
   if (objectIds.length < playerIds.length * count) throw new Error("Not enough unique objects for all players");
   if (new Set(objectIds).size !== objectIds.length) throw new Error("Objective IDs must be unique");
   const result = structuredClone(board);
