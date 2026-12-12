@@ -8,7 +8,9 @@ import {
   findRoute,
   generateBoard,
   reachable,
+  AI_DIFFICULTIES,
   TOKEN_PIECES,
+  type AiDifficulty,
   type BoardState,
   type Direction,
   type Insertion,
@@ -40,7 +42,13 @@ import {
   isInInsertionLine,
   type InsertionAnimation,
 } from "./insertionAnimation.js";
-import { doorStateAt, victoryMessage, type Victory } from "./gameStatus.js";
+import {
+  DIFFICULTY_LABELS,
+  doorStateAt,
+  turnLabel,
+  victoryMessage,
+  type Victory,
+} from "./gameStatus.js";
 import { PIECE_LOOKS } from "./tokenPieces.js";
 import { createTokenMovementGuard } from "./tokenMovementGuard.js";
 
@@ -78,6 +86,8 @@ type ServerGameState = {
     position: Position;
     objectivesCollected: number;
     objectivesTotal: number;
+    isAi: boolean;
+    difficulty?: AiDifficulty;
   }>;
 };
 type VisualPosition = Position | null;
@@ -208,9 +218,12 @@ export function App() {
       piece: TokenPiece;
       color: number;
       connected: boolean;
+      isAi: boolean;
+      difficulty?: AiDifficulty;
     }>;
   } | null>(null);
   const [myPlayerId, setMyPlayerId] = useState("");
+  const [aiDifficulty, setAiDifficulty] = useState<AiDifficulty>("normal");
   const [error, setError] = useState("");
   const [serverGame, setServerGame] = useState<ServerGameState | null>(null);
   const [privateObjective, setPrivateObjective] = useState<string>();
@@ -652,6 +665,7 @@ export function App() {
     }, elapsed + 50));
     animationTimers.current.set(playerIdToAnimate, routeTimers);
   };
+  const isHost = Boolean(room) && room?.hostId === myPlayerId;
   const canInsert = !boardBusy && myTurn && serverGame?.phase === "INSERTION";
   const insertionButton = (
     insertion: Insertion,
@@ -745,8 +759,23 @@ export function App() {
                 >
                   {PIECE_LOOKS[remote.piece].symbol}
                 </span>
-                {remote.name}
-                {remote.id === room.hostId && " · anfitrión"}
+                <span className="player-row-name">
+                  {remote.name}
+                  {remote.id === room.hostId && " · anfitrión"}
+                  {remote.isAi &&
+                    ` · computadora (${DIFFICULTY_LABELS[remote.difficulty ?? "normal"]})`}
+                </span>
+                {remote.isAi && isHost && !room.started && (
+                  <button
+                    className="remove-ai"
+                    aria-label={`Quitar ${remote.name}`}
+                    onClick={() =>
+                      socket.emit("room:remove-ai", { playerId: remote.id })
+                    }
+                  >
+                    Quitar
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -771,7 +800,37 @@ export function App() {
               </button>
             ))}
           </div>
-          {room?.hostId === myPlayerId ? (
+          {isHost && room && !room.started && (
+            <div className="ai-controls">
+              <label htmlFor="ai-difficulty">Dificultad</label>
+              <select
+                id="ai-difficulty"
+                value={aiDifficulty}
+                onChange={(event) => {
+                  const selected = AI_DIFFICULTIES.find(
+                    (difficulty) => difficulty === event.target.value,
+                  );
+                  if (selected) setAiDifficulty(selected);
+                }}
+              >
+                {AI_DIFFICULTIES.map((difficulty) => (
+                  <option key={difficulty} value={difficulty}>
+                    {DIFFICULTY_LABELS[difficulty]}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="gold-button"
+                disabled={room.players.length >= 4}
+                onClick={() =>
+                  socket.emit("room:add-ai", { difficulty: aiDifficulty })
+                }
+              >
+                Añadir computadora
+              </button>
+            </div>
+          )}
+          {isHost ? (
             <button
               className="gold-button"
               disabled={!room || room.players.length < 2}
@@ -932,8 +991,16 @@ export function App() {
               <h1>Laberinto Dinámico</h1>
             </div>
             <div className="turn-info">
-              <div className="badge">
-                {myTurn ? "TU TURNO" : "TURNO DEL RIVAL"}
+              <div className="badge" role="status" aria-live="polite">
+                {serverGame
+                  ? turnLabel(
+                      serverGame.players.find(
+                        (candidate) => candidate.id === serverGame.activePlayerId,
+                      ),
+                      playerId,
+                      serverGame.phase,
+                    )
+                  : "TU TURNO"}
               </div>
               <div className="objective-summary">
                 <span>Objetivo actual</span>
@@ -995,6 +1062,7 @@ export function App() {
                     <span className="progress-name">
                       {remote.name}
                       {remote.id === playerId && " (tú)"}
+                      {remote.isAi && " (computadora)"}
                     </span>
                     <strong
                       role="img"
