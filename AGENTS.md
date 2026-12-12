@@ -20,6 +20,13 @@ Laberinto Dinámico es un juego multijugador TypeScript organizado como monorepo
 - No agregues dependencias sin explicar su necesidad y coste.
 - No incluyas secretos, credenciales ni datos personales en el repositorio.
 
+## Roles de agentes
+
+El trabajo se puede repartir entre roles definidos en `.claude/`:
+
+- `orquestador` (`.claude/skills/orquestador/SKILL.md`): único rol que habla con el usuario; coordina a los demás.
+- `arquitecto`, `programador`, `tester` y `revisor` (`.claude/agents/`): subagentes que solo reciben encargos del orquestador y solo le informan a él.
+
 ## Flujo obligatorio
 
 1. Explicar diagnóstico y plan.
