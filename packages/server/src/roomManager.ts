@@ -1,4 +1,4 @@
-import { addPlayer, assignObjectives, canEscape, collectCurrentObjective, DEFAULT_TOKEN_PIECE, generateBoard, insert, isTokenPiece, movePlayer, rotateSpare, shuffle, type BoardState, type Insertion, type PlayerToken, type Position, type TokenPiece } from "@laberinto/engine";
+import { addPlayer, assignObjectives, canEscape, collectCurrentObjective, DEFAULT_TOKEN_PIECE, generateBoard, insert, isTokenPiece, movePlayer, objectiveProgress, rotateSpare, shuffle, totalObjectives, type BoardState, type Insertion, type PlayerToken, type Position, type TokenPiece } from "@laberinto/engine";
 import type { PrivateGameState, PublicGameState, PublicPlayerState, PublicRoomState } from "./protocol.js";
 
 type Phase = "INSERTION" | "MOVEMENT" | "FINISHED";
@@ -45,7 +45,7 @@ export class RoomManager {
     const room = this.getRoom(code);
     if (room.hostId !== requesterId) throw new Error("Only the host can start the game");
     if (room.players.length < 2) throw new Error("At least two players are required");
-    const objectIds = Array.from({ length: room.players.length * 6 }, (_, index) => `object-${index + 1}`);
+    const objectIds = Array.from({ length: totalObjectives(room.players.length) }, (_, index) => `object-${index + 1}`);
     let board = generateBoard({ seed: Math.floor(this.random() * 0x100000000), objectIds, excludedObjectPositions: STARTS });
     for (const player of room.players) board = addPlayer(board, player);
     // Los identificadores son visibles en el tablero: barajarlos impide deducir los objetivos rivales.
@@ -93,7 +93,7 @@ export class RoomManager {
   getPrivateState(code: string, playerId: string) { return this.privateStateFor(code, playerId); }
   getPlayerIds(code: string) { return this.getRoom(code).players.map((player) => player.id); }
 
-  private privateStateFor(code: string, playerId: string): PrivateGameState { const player = this.getRoom(code).players.find((candidate) => candidate.id === playerId); if (!player) throw new Error("Player not found"); return { currentObjective: player.objectives[player.objectiveIndex], objectiveIndex: player.objectiveIndex, objectiveTotal: player.objectives.length }; }
+  private privateStateFor(code: string, playerId: string): PrivateGameState { const player = this.getRoom(code).players.find((candidate) => candidate.id === playerId); if (!player) throw new Error("Player not found"); const progress = objectiveProgress(player); return { currentObjective: player.objectives[player.objectiveIndex], objectiveIndex: progress.collected, objectiveTotal: progress.total }; }
   private syncPlayerPositions(room: Room) { for (const player of room.players) { const boardPlayer = room.board?.players.find((candidate) => candidate.id === player.id); if (boardPlayer) player.position = { ...boardPlayer.position }; } }
   private syncBoardPositions(room: Room) { for (const player of room.players) { const boardPlayer = room.board?.players.find((candidate) => candidate.id === player.id); if (boardPlayer) boardPlayer.position = { ...player.position }; } }
   private activeRoom(code: string, playerId: string, phase: Phase) { const room = this.getRoom(code); if (!room.board || room.phase !== phase) throw new Error(`Action is not valid during ${room.phase}`); if (room.players[room.activePlayerIndex]!.id !== playerId) throw new Error("It is not your turn"); return room; }
@@ -106,7 +106,7 @@ export class RoomManager {
     const color = freeColors[Math.floor(this.random() * freeColors.length)]!;
     return { id: crypto.randomUUID(), name: name.trim() || `Player ${index + 1}`, piece: DEFAULT_TOKEN_PIECE, color, position: { ...startPosition }, startPosition, objectives: [], objectiveIndex: 0, sessionToken: makeToken(), connected: true };
   }
-  private publicPlayer(player: ServerPlayer): PublicPlayerState { return { id: player.id, name: player.name, piece: player.piece, color: player.color, position: player.position, connected: player.connected, objectivesCollected: player.objectiveIndex, objectivesTotal: player.objectives.length }; }
+  private publicPlayer(player: ServerPlayer): PublicPlayerState { const progress = objectiveProgress(player); return { id: player.id, name: player.name, piece: player.piece, color: player.color, position: player.position, connected: player.connected, objectivesCollected: progress.collected, objectivesTotal: progress.total }; }
   private publicRoom(room: Room): PublicRoomState { return { code: room.code, hostId: room.hostId, started: Boolean(room.board), players: room.players.map((player) => this.publicPlayer(player)) }; }
   private gameState(room: Room): PublicGameState { return { code: room.code, phase: room.phase, activePlayerId: room.players[room.activePlayerIndex]!.id, lastInsertion: room.lastInsertion, players: room.players.map((player) => this.publicPlayer(player)), board: room.board!.tiles, spare: room.board!.spare }; }
 }

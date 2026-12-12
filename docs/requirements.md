@@ -159,7 +159,7 @@ La regla debe estar centralizada y ser configurable para soportar partidas con m
 - La cantidad total disponible permite completar las asignaciones de todos los jugadores.
 - La interfaz muestra el progreso respecto al total asignado a cada jugador.
 
-**Decisión pendiente:** definir explícitamente la cantidad de objetivos para partidas de tres y cuatro jugadores.
+**Regla vigente:** 2 jugadores → 7 objetivos cada uno; 3 jugadores → 6; 4 jugadores → 5. La tabla está centralizada en `OBJECTIVES_BY_PLAYER_COUNT` (`packages/engine/src/objectives.ts`) y puede sustituirse por otra configuración.
 
 ### RF-10. Movimiento por pulsación individual y tecla mantenida
 

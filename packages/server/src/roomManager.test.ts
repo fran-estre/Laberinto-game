@@ -24,7 +24,9 @@ describe("RoomManager", () => {
     expect(state.activePlayerId).toBe(created.playerId);
     expect(state.players[0]!).not.toHaveProperty("objectives");
     expect(privateState.currentObjective).toBeDefined();
-    expect(privateState.objectiveTotal).toBe(6);
+    expect(privateState.objectiveTotal).toBe(7);
+    expect(state.players.map((player) => player.objectivesTotal)).toEqual([7, 7]);
+    expect(state.players.map((player) => player.objectivesCollected)).toEqual([0, 0]);
   });
 
   it("no asigna los objetivos en el orden predecible de sus identificadores", () => {
@@ -58,6 +60,35 @@ describe("RoomManager", () => {
     };
     expect(colors(() => 0)).toEqual([0, 1, 2, 3]);
     expect(colors(() => 0.99)).toEqual([3, 2, 1, 0]);
+  });
+
+  it.each([[3, 6], [4, 5]])("juega una partida de %i jugadores con %i objetivos cada uno", (count, perPlayer) => {
+    const manager = new RoomManager();
+    const created = manager.createRoom("J1");
+    const ids = [created.playerId];
+    for (let index = 2; index <= count; index++) ids.push(manager.joinRoom(created.room.code, `J${index}`).playerId);
+    if (count === 4) expect(() => manager.joinRoom(created.room.code, "J5")).toThrow("Room is not available");
+
+    const state = manager.start(created.room.code, created.playerId);
+    expect(state.players).toHaveLength(count);
+    expect(new Set(state.players.map((player) => player.color)).size).toBe(count);
+    expect(new Set(state.players.map((player) => `${player.position.row},${player.position.col}`)).size).toBe(count);
+    expect(state.players.every((player) => player.objectivesTotal === perPlayer && player.objectivesCollected === 0)).toBe(true);
+    expect((state.board as BoardState["tiles"]).flat().filter((tile) => tile.objectId)).toHaveLength(count * perPlayer);
+    const current = ids.map((id) => manager.getPrivateState(created.room.code, id).currentObjective);
+    expect(new Set(current).size).toBe(count);
+
+    // Dos rondas completas: el turno pasa por todos los jugadores en orden.
+    const turns: string[] = [];
+    let activeId = state.activePlayerId;
+    for (let turn = 0; turn < 2 * count; turn++) {
+      turns.push(activeId);
+      const other = ids.find((id) => id !== activeId)!;
+      expect(() => manager.doInsert(created.room.code, other, { axis: "row", index: 3, from: "left" })).toThrow("not your turn");
+      manager.doInsert(created.room.code, activeId, turn % 2 === 0 ? { axis: "row", index: 3, from: "left" } : { axis: "column", index: 5, from: "top" });
+      activeId = manager.endTurn(created.room.code, activeId).activePlayerId;
+    }
+    expect(turns).toEqual([...ids, ...ids]);
   });
 
   it("rechaza iniciar con menos de dos jugadores y acciones fuera de turno", () => {
