@@ -42,6 +42,7 @@ import {
 } from "./insertionAnimation.js";
 import { doorStateAt, victoryMessage, type Victory } from "./gameStatus.js";
 import { PIECE_LOOKS } from "./tokenPieces.js";
+import { createTokenMovementGuard } from "./tokenMovementGuard.js";
 
 const SIZE = 540;
 const CELL = SIZE / 9;
@@ -222,6 +223,8 @@ export function App() {
   const animationTimers = useRef(
     new Map<string, ReturnType<typeof setTimeout>[]>(),
   );
+  const [tokenMoving, setTokenMoving] = useState(false);
+  const tokenMovementGuard = useMemo(() => createTokenMovementGuard(setTokenMoving), []);
   const receivedServerGameRef = useRef(false);
   const insertionSequence = useRef(0);
   const [insertionAnimation, setInsertionAnimation] = useState<
@@ -262,13 +265,27 @@ export function App() {
       });
     };
     const onVictory = (data: Victory) => setVictory(data);
-    const onError = (data: { message: string }) => setError(data.message);
+    const onError = (data: { message: string }) => {
+      tokenMovementGuard.rejectRequest();
+      setError(data.message);
+    };
+    const stopTokenAnimations = () => {
+      animationTimers.current.forEach((timers) => timers.forEach((timer) => clearTimeout(timer)));
+      animationTimers.current.clear();
+      tokenMovementGuard.reset();
+    };
+    const onDisconnect = () => {
+      stopTokenAnimations();
+      setInstantTokens({});
+      setVisualPositions(Object.fromEntries(boardRef.current.players.map((player) => [player.id, player.position])));
+    };
     socket.on("room:created", onCreated);
     socket.on("room:state", onRoom);
     socket.on("game:state", onGame);
     socket.on("game:private-state", onPrivate);
     socket.on("game:victory", onVictory);
     socket.on("error", onError);
+    socket.on("disconnect", onDisconnect);
     return () => {
       socket.off("room:created", onCreated);
       socket.off("room:state", onRoom);
@@ -276,6 +293,8 @@ export function App() {
       socket.off("game:private-state", onPrivate);
       socket.off("game:victory", onVictory);
       socket.off("error", onError);
+      socket.off("disconnect", onDisconnect);
+      stopTokenAnimations();
       socket.disconnect();
     };
   }, [socket]);
@@ -318,6 +337,7 @@ export function App() {
       // Las fichas viajan con sus piezas, no por caminos calculados sobre el tablero anterior.
       animationTimers.current.forEach((timers) => timers.forEach((timer) => clearTimeout(timer)));
       animationTimers.current.clear();
+      tokenMovementGuard.reset();
       setInstantTokens(Object.fromEntries(next.players.map((remote) => [remote.id, true])));
       setVisualPositions(
         Object.fromEntries(next.players.map((remote) => [remote.id, remote.position])),
@@ -352,6 +372,7 @@ export function App() {
     [board, player.position],
   );
   const myTurn = serverGame ? serverGame.activePlayerId === playerId : true;
+  const boardBusy = Boolean(insertionAnimation) || tokenMoving;
   const keyboardState = useRef({
     board,
     playerId,
@@ -399,17 +420,22 @@ export function App() {
     }
   };
   const insertBoard = (insertion: Insertion) => {
-    if (!insertionAnimation && myTurn && serverGame?.phase === "INSERTION")
+    if (!insertionAnimation && !tokenMovementGuard.isBlocked() && myTurn && serverGame?.phase === "INSERTION")
       socket.emit("game:insert", { insertion });
   };
   const move = (position: Position) => {
     if (
       myTurn &&
       !insertionAnimation &&
+      !tokenMovementGuard.isBlocked() &&
+      socket.connected &&
       serverGame?.phase === "MOVEMENT" &&
+      (position.row !== player.position.row || position.col !== player.position.col) &&
       reachableCells.has(`${position.row},${position.col}`)
-    )
+    ) {
+      if (!tokenMovementGuard.request(playerId)) return;
       socket.emit("game:move", { destination: position });
+    }
   };
   useEffect(() => {
     if (screen !== "game") return;
@@ -428,6 +454,7 @@ export function App() {
       if (!direction || isTextInputTarget(event.target) || event.repeat) return;
       event.preventDefault();
       stopRepeating();
+      if (tokenMovementGuard.isBlocked()) return;
       heldKey = event.key;
       const moveByDirection = (currentDirection: Direction) => {
         const {
@@ -440,7 +467,7 @@ export function App() {
         const currentPlayer = currentBoard.players.find(
           (candidate) => candidate.id === currentPlayerId,
         );
-        if (inserting || !currentPlayer || !currentTurn || phase !== "MOVEMENT") return;
+        if (inserting || tokenMovementGuard.isBlocked() || !currentPlayer || !currentTurn || phase !== "MOVEMENT") return;
         const destination = adjacentPosition(
           currentPlayer.position,
           currentDirection,
@@ -478,6 +505,9 @@ export function App() {
     const source = previous.players.find(
       (candidate) => candidate.id === playerIdToAnimate,
     )?.position;
+    // Una actualización privada o de turno no debe cancelar el recorrido en curso.
+    if (source?.row === destination.row && source.col === destination.col &&
+        tokenMovementGuard.isAnimating(playerIdToAnimate)) return;
     const timers = animationTimers.current.get(playerIdToAnimate) ?? [];
     timers.forEach((timer) => clearTimeout(timer));
     animationTimers.current.delete(playerIdToAnimate);
@@ -494,6 +524,8 @@ export function App() {
       !source ||
       (source.row === destination.row && source.col === destination.col)
     ) {
+      // Si hay una solicitud pendiente, un estado sin cambios no es su respuesta.
+      if (!source) tokenMovementGuard.finish(playerIdToAnimate);
       setVisualPositions((current) => ({
         ...current,
         [playerIdToAnimate]: destination,
@@ -514,6 +546,7 @@ export function App() {
       findRoute(previous, source, destination) ??
       (directWrap ? [source, destination] : null);
     if (!route || route.length < 2) {
+      tokenMovementGuard.finish(playerIdToAnimate);
       setVisualPositions((current) => ({
         ...current,
         [playerIdToAnimate]: destination,
@@ -611,10 +644,15 @@ export function App() {
         elapsed += TOKEN_STEP_GAP + TOKEN_STEP_DURATION;
       }
     }
-    routeTimers.push(setTimeout(() => console.groupEnd(), elapsed + 550));
+    // Incluye la transición final, no sólo el momento de asignar el destino.
+    tokenMovementGuard.start(playerIdToAnimate, elapsed + 50);
+    routeTimers.push(setTimeout(() => {
+      animationTimers.current.delete(playerIdToAnimate);
+      console.groupEnd();
+    }, elapsed + 50));
     animationTimers.current.set(playerIdToAnimate, routeTimers);
   };
-  const canInsert = !insertionAnimation && myTurn && serverGame?.phase === "INSERTION";
+  const canInsert = !boardBusy && myTurn && serverGame?.phase === "INSERTION";
   const insertionButton = (
     insertion: Insertion,
     label: string,
@@ -789,7 +827,7 @@ export function App() {
             </div>
             <div
               className="board"
-              aria-busy={Boolean(insertionAnimation)}
+              aria-busy={boardBusy}
               style={{ width: SIZE, height: SIZE }}
             >
               {board.tiles.map((row, r) =>
@@ -800,7 +838,7 @@ export function App() {
                     objective={tile.objectId === privateObjective}
                     doorState={doorAt(r, c)}
                     active={!insertionAnimation && reachableCells.has(`${r},${c}`)}
-                    disabled={Boolean(insertionAnimation)}
+                    disabled={boardBusy}
                     hidden={Boolean(
                       insertionAnimation &&
                       isInInsertionLine({ row: r, col: c }, insertionAnimation.insertion),
@@ -922,15 +960,20 @@ export function App() {
             <button
               className="gold-button"
               disabled={!canInsert}
-              onClick={() => socket.emit("game:rotate", { quarterTurns: 1 })}
+              onClick={() => {
+                if (canInsert && !tokenMovementGuard.isBlocked())
+                  socket.emit("game:rotate", { quarterTurns: 1 });
+              }}
             >
               ↻ Rotar 90°
             </button>
           </section>
           <button
             className="gold-button end-turn-right"
-            disabled={Boolean(insertionAnimation) || !myTurn || serverGame?.phase !== "MOVEMENT" || Boolean(victory)}
-            onClick={() => socket.emit("turn:end")}
+            disabled={boardBusy || !myTurn || serverGame?.phase !== "MOVEMENT" || Boolean(victory)}
+            onClick={() => {
+              if (!boardBusy && !tokenMovementGuard.isBlocked()) socket.emit("turn:end");
+            }}
           >
             Finalizar turno
           </button>
