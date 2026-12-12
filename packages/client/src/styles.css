@@ -160,3 +160,10 @@ aside .spare, aside .spare .cell { width: 104px; height: 104px; }
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+.player-row-name { flex: 1; min-width: 0; }
+.remove-ai { padding: 4px 10px; background: #17120f; color: #e1c98d; border: 1px solid #806034; font: inherit; font-size: 12px; cursor: pointer; }
+.remove-ai:hover { background: #57401f; }
+.ai-controls { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; margin-bottom: 12px; text-align: left; color: #c8b58b; }
+.ai-controls select { padding: 10px; background: #17120f; color: #f4e5bc; border: 1px solid #806034; font: inherit; }
+.ai-controls .gold-button { grid-column: 1 / -1; }
+.remove-ai:focus-visible, .ai-controls select:focus-visible { outline: 3px solid #fff0ac; outline-offset: 2px; }

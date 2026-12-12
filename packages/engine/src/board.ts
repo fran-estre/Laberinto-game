@@ -31,9 +31,29 @@ export function objectiveZone(position: Position): ObjectiveZone {
   return (rowHalf * 2 + colHalf) as ObjectiveZone;
 }
 
-function random(seed: number): () => number {
+/** Generador congruencial lineal determinista: devuelve valores en [0, 1). Útil para pruebas reproducibles. */
+export function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => { state = (Math.imul(1664525, state) + 1013904223) >>> 0; return state / 0x100000000; };
+}
+const random = seededRandom;
+
+/** Los 16 puntos de inserción: filas y columnas impares desde ambos lados. */
+export const INSERTIONS: readonly Insertion[] = Object.freeze(INSERTABLE.flatMap((index): Insertion[] => [
+  { axis: "row", index, from: "left" },
+  { axis: "row", index, from: "right" },
+  { axis: "column", index, from: "top" },
+  { axis: "column", index, from: "bottom" }
+]));
+
+/** Indica si `next` deshace directamente `previous` (misma línea, lado opuesto). */
+export function isReverseInsertion(previous: Insertion | undefined, next: Insertion): boolean {
+  return Boolean(previous && previous.axis === next.axis && previous.index === next.index && previous.from !== next.from);
+}
+
+/** Inserciones permitidas tras `lastInsertion` (se prohíbe la inversa de la anterior). */
+export function legalInsertions(lastInsertion?: Insertion): Insertion[] {
+  return INSERTIONS.filter((insertion) => !isReverseInsertion(lastInsertion, insertion)).map((insertion) => ({ ...insertion }));
 }
 
 export function generateBoard(options: GenerateOptions = {}): BoardState {
@@ -105,7 +125,8 @@ export function rotateSpare(board: BoardState, quarterTurns = 1): BoardState {
   return result;
 }
 
-function movePosition(position: Position, insertion: Insertion): Position {
+/** Posición que ocupa tras `insertion` una ficha situada en `position` (se desplaza con su línea, de forma toroidal). */
+export function shiftPosition(position: Position, insertion: Insertion): Position {
   if (insertion.axis === "row" && position.row === insertion.index) {
     return { row: position.row, col: insertion.from === "left" ? (position.col + 1) % BOARD_SIZE : (position.col + BOARD_SIZE - 1) % BOARD_SIZE };
   }
@@ -125,7 +146,7 @@ export function insert(board: BoardState, insertion: Insertion): BoardState {
   if (insertion.axis === "row") result.tiles[insertion.index] = shifted;
   else shifted.forEach((tile, row) => { result.tiles[row]![insertion.index] = tile; });
   result.spare = expelled;
-  result.players = result.players.map((player) => ({ ...player, position: movePosition(player.position, insertion) }));
+  result.players = result.players.map((player) => ({ ...player, position: shiftPosition(player.position, insertion) }));
   return result;
 }
 

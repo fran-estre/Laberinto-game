@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addPlayer, generateBoard, insert, isFixedPosition, rotateOpenings, rotateSpare } from "./index.js";
-import type { BoardState } from "./index.js";
+import { addPlayer, generateBoard, insert, INSERTIONS, isFixedPosition, isReverseInsertion, legalInsertions, rotateOpenings, rotateSpare, seededRandom, shiftPosition } from "./index.js";
+import type { BoardState, Insertion, Position } from "./index.js";
 
 describe("tablero 9x9", () => {
   it("genera 81 piezas y una pieza adicional reproducible", () => {
@@ -105,5 +105,103 @@ describe("tablero 9x9", () => {
     const inserted = insert(board, { axis: "row", index: 1, from: "left" });
     expect(inserted.spare.objectId).toBe("relic-outside");
     expect(insert(inserted, { axis: "row", index: 1, from: "right" }).tiles[1]![8]!.objectId).toBe("relic-outside");
+  });
+});
+
+describe("puntos de inserción", () => {
+  const keyOf = (insertion: Insertion) => `${insertion.axis}-${insertion.index}-${insertion.from}`;
+  const reverseOf = (insertion: Insertion): Insertion => insertion.axis === "row"
+    ? { ...insertion, from: insertion.from === "left" ? "right" : "left" }
+    : { ...insertion, from: insertion.from === "top" ? "bottom" : "top" };
+
+  it("define 16 inserciones distintas sobre filas y columnas impares", () => {
+    expect(INSERTIONS).toHaveLength(16);
+    expect(new Set(INSERTIONS.map(keyOf)).size).toBe(16);
+    expect(INSERTIONS.every((insertion) => [1, 3, 5, 7].includes(insertion.index))).toBe(true);
+    expect(Object.isFrozen(INSERTIONS)).toBe(true);
+  });
+
+  it("permite las 16 inserciones si no hay inserción anterior", () => {
+    expect(legalInsertions()).toHaveLength(16);
+    expect(legalInsertions(undefined).map(keyOf)).toEqual(INSERTIONS.map(keyOf));
+    expect(INSERTIONS.some((insertion) => isReverseInsertion(undefined, insertion))).toBe(false);
+  });
+
+  it.each(INSERTIONS.map((insertion) => [keyOf(insertion), insertion] as const))("tras %s excluye exactamente su inversa", (_, previous) => {
+    const legal = legalInsertions(previous);
+    expect(legal).toHaveLength(15);
+    expect(legal.map(keyOf)).not.toContain(keyOf(reverseOf(previous)));
+    expect(legal.map(keyOf)).toContain(keyOf(previous));
+    expect(INSERTIONS.filter((insertion) => isReverseInsertion(previous, insertion)).map(keyOf)).toEqual([keyOf(reverseOf(previous))]);
+  });
+
+  it("no considera inversas la misma inserción ni otra línea del mismo eje", () => {
+    expect(isReverseInsertion({ axis: "row", index: 3, from: "left" }, { axis: "row", index: 3, from: "left" })).toBe(false);
+    expect(isReverseInsertion({ axis: "row", index: 3, from: "left" }, { axis: "row", index: 5, from: "right" })).toBe(false);
+    expect(isReverseInsertion({ axis: "row", index: 3, from: "left" }, { axis: "column", index: 3, from: "top" })).toBe(false);
+    expect(isReverseInsertion({ axis: "column", index: 7, from: "bottom" }, { axis: "column", index: 7, from: "top" })).toBe(true);
+  });
+
+  it("devuelve copias que no alteran la lista global", () => {
+    const legal = legalInsertions();
+    (legal[0] as { index: number }).index = 5;
+    expect(INSERTIONS[0]!.index).toBe(1);
+  });
+});
+
+describe("shiftPosition", () => {
+  const keyOf = (insertion: Insertion) => `${insertion.axis}-${insertion.index}-${insertion.from}`;
+  const allPositions: Position[] = Array.from({ length: 81 }, (_, cell) => ({ row: Math.floor(cell / 9), col: cell % 9 }));
+
+  it.each(INSERTIONS.map((insertion) => [keyOf(insertion), insertion] as const))("coincide con el desplazamiento de insert en las 81 casillas (%s)", (_, insertion) => {
+    let board = generateBoard({ seed: 11 });
+    for (const position of allPositions) {
+      board = addPlayer(board, { id: `${position.row}-${position.col}`, position, startPosition: position, objectives: [], objectiveIndex: 0 });
+    }
+    const inserted = insert(board, insertion);
+    let moved = 0;
+    for (const [index, position] of allPositions.entries()) {
+      const shifted = shiftPosition(position, insertion);
+      expect(inserted.players[index]!.position).toEqual(shifted);
+      const inLine = insertion.axis === "row" ? position.row === insertion.index : position.col === insertion.index;
+      if (!inLine) { expect(shifted).toEqual(position); continue; }
+      moved++;
+      // La ficha viaja con su pieza; la que sale por el borde reaparece sobre la pieza que entra.
+      const wraps = (insertion.axis === "row" ? shifted.col : shifted.row) === (insertion.from === "left" || insertion.from === "top" ? 0 : 8);
+      const expectedTile = wraps ? board.spare.id : board.tiles[position.row]![position.col]!.id;
+      expect(inserted.tiles[shifted.row]![shifted.col]!.id).toBe(expectedTile);
+    }
+    expect(moved).toBe(9);
+  });
+
+  it("da la vuelta por el borde en las cuatro direcciones", () => {
+    expect(shiftPosition({ row: 3, col: 8 }, { axis: "row", index: 3, from: "left" })).toEqual({ row: 3, col: 0 });
+    expect(shiftPosition({ row: 3, col: 0 }, { axis: "row", index: 3, from: "right" })).toEqual({ row: 3, col: 8 });
+    expect(shiftPosition({ row: 8, col: 5 }, { axis: "column", index: 5, from: "top" })).toEqual({ row: 0, col: 5 });
+    expect(shiftPosition({ row: 0, col: 5 }, { axis: "column", index: 5, from: "bottom" })).toEqual({ row: 8, col: 5 });
+  });
+
+  it("devuelve una posición nueva sin modificar la de entrada", () => {
+    const inside = { row: 1, col: 4 };
+    const outside = { row: 2, col: 4 };
+    const insertion: Insertion = { axis: "row", index: 1, from: "left" };
+    expect(shiftPosition(inside, insertion)).toEqual({ row: 1, col: 5 });
+    const unchanged = shiftPosition(outside, insertion);
+    expect(unchanged).toEqual(outside);
+    expect(unchanged).not.toBe(outside);
+    expect(inside).toEqual({ row: 1, col: 4 });
+    expect(insertion).toEqual({ axis: "row", index: 1, from: "left" });
+  });
+});
+
+describe("seededRandom", () => {
+  it("es reproducible y devuelve valores en [0, 1)", () => {
+    const a = seededRandom(123);
+    const b = seededRandom(123);
+    const values = Array.from({ length: 200 }, () => a());
+    expect(Array.from({ length: 200 }, () => b())).toEqual(values);
+    expect(values.every((value) => value >= 0 && value < 1)).toBe(true);
+    expect(new Set(values).size).toBeGreaterThan(190);
+    expect(seededRandom(124)()).not.toBe(seededRandom(123)());
   });
 });
